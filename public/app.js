@@ -85,6 +85,12 @@
         });
       });
   }
+  // Tipp (Baukasten, Auftrag 444): ab dem dritten Gegenstand einmal den cleebration-Tipp zeigen
+  function tipp(anlass) {
+    if (!window.customElements || !customElements.get("cleebration-tipp")) return;
+    var p = document.getElementById("tipp-platz"); if (!p || p.firstChild) return;
+    var t = document.createElement("cleebration-tipp"); t.setAttribute("tool", "inventar"); t.setAttribute("anlass", anlass); p.appendChild(t);
+  }
   var toastT;
   function toast(text, fehler) {
     var g = $("#gespeichert"); g.textContent = text; g.className = fehler ? "fehler" : ""; g.hidden = false;
@@ -603,6 +609,7 @@
     api("/sammlungen/" + s.id + "/gegenstaende", { method: "POST", body: vorbelegt }).then(function (g) {
       S.akt.gegenstaende.push(g); location.hash = "#/s/" + s.id + "/g/" + g.id;
       if (window.cleeb) cleeb.ereignis("angelegt");
+      if (S.akt.gegenstaende.length === 3) tipp("angelegt");
     }).catch(function () {});
   };
 
