@@ -5,6 +5,7 @@
 import { kit, json, esc, jetzt, zufall, sprache, nurIntern } from "./cleebration-kit.js";
 import { VORLAGEN, STATUS, felderAus, felderPruefen } from "./vorlagen.js";
 import { oeffentlicheSeite } from "./seite.js";
+import { orgSichtbar } from "./org.js";
 
 const TOOL = "inventar";
 // Rückfallwerte, solange der Store schweigt (Preise.md: Basis 3 Sammlungen / 250 Gegenstände / 5 Fotos, Plus 20 Fotos)
@@ -151,7 +152,13 @@ async function api(request, env, ctx, k, se, url, lang) {
       const s = await sammlungAnlegen(env, k, se, url, { name: lang === "en" ? "My inventory" : "Mein Inventar", vorlage: "frei" });
       results = [{ ...s, anzahl: 0 }];
     }
-    return json(200, { name: se.name, grenzen, vorlagen: VORLAGEN, status: STATUS, sammlungen: results.map(sammlungAus) });
+    const liste = results.map(sammlungAus);
+    for (const [iid, oo] of Object.entries((await orgSichtbar(env, se)).inhalte)) { // Auftrag 425: Sammlungen aus Organisationen
+      if (results.some(r => r.id === iid)) continue;
+      const os = await db.prepare(`SELECT s.*, (SELECT COUNT(*) FROM gegenstaende g WHERE g.sammlung_id = s.id) AS anzahl FROM sammlungen s WHERE id = ?1`).bind(iid).first();
+      if (os) liste.push({ ...sammlungAus(os), rolle: "org", von: oo.anzeige });
+    }
+    return json(200, { name: se.name, grenzen, vorlagen: VORLAGEN, status: STATUS, sammlungen: liste });
   }
 
   // Reihenfolge der Sammlungen (Drag & Drop in der Übersicht)
@@ -175,8 +182,9 @@ async function api(request, env, ctx, k, se, url, lang) {
 
   let m = p.match(/^\/api\/sammlungen\/([A-Za-z0-9_-]{1,24})(\/.*)?$/);
   if (m) {
-    const s = await eigeneSammlung(db, se, m[1]);
-    if (!s) return fehler(404, "Sammlung nicht gefunden");
+    const zg = await sammlungZugriff(db, env, se, m[1]);
+    if (!zg) return fehler(404, "Sammlung nicht gefunden");
+    const s = zg.s, besitzer = zg.besitzer;
     const rest = m[2] || "";
 
     if (rest === "" && M === "GET") {
@@ -226,11 +234,12 @@ async function api(request, env, ctx, k, se, url, lang) {
       await db.prepare("UPDATE sammlungen SET name=?2, sicht=?3, praefix=?4, felder=?5, vorlage=?6, slug=?7, link_token=?8, tags=?10, geaendert=?9 WHERE id=?1")
         .bind(s.id, neu.name, neu.sicht, neu.praefix, neu.felder, neu.vorlage, neu.slug, neu.link_token, jetzt(), neu.tags ?? null).run();
       if (neu.sicht !== s.sicht && neu.sicht !== "privat") await k.ereignis(se, "geteilt");
-      ctx.waitUntil(meineSachen(k, se, url, neu));
+      if (besitzer) ctx.waitUntil(meineSachen(k, se, url, neu));
       return json(200, sammlungAus(neu, null, await alleTags(db, s.id)));
     }
 
     if (rest === "" && M === "DELETE") {
+      if (!besitzer) return fehler(403, "Nur der Besitzer kann löschen");
       await sammlungLoeschen(env, s.id);
       ctx.waitUntil(k.inhaltWeg(se, s.id));
       return json(200, { ok: true });
@@ -295,7 +304,7 @@ async function api(request, env, ctx, k, se, url, lang) {
       if (grenzen.gegenstaende != null && anz >= grenzen.gegenstaende) return json(402, { fehler: "grenze", grenze: "gegenstaende", wert: grenzen.gegenstaende });
       const g = await gegenstandAnlegen(db, s, b);
       await k.ereignis(se, "angelegt");
-      ctx.waitUntil(meineSachen(k, se, url, s));
+      if (besitzer) ctx.waitUntil(meineSachen(k, se, url, s));
       return json(201, gegenstandAus(g));
     }
     let mg = rest.match(/^\/gegenstaende\/([A-Za-z0-9_-]{1,24})(\/fotos(?:\/([A-Za-z0-9_-]{1,24}\.jpg))?)?$/);
@@ -382,7 +391,7 @@ async function api(request, env, ctx, k, se, url, lang) {
       }
       await beruehrt(db, s.id);
       await k.ereignis(se, "importiert", { anzahl: neu });
-      ctx.waitUntil(meineSachen(k, se, url, s));
+      if (besitzer) ctx.waitUntil(meineSachen(k, se, url, s));
       return json(200, { neu });
     }
 
@@ -502,6 +511,14 @@ async function gueltigerElternteil(db, sid, oid, elternId) {
 }
 
 const eigeneSammlung = (db, se, sid) => db.prepare("SELECT * FROM sammlungen WHERE id = ?1 AND konto_id = ?2").bind(sid, se.konto_id).first();
+const sammlungZugriff = async (db, env, se, sid) => { // Auftrag 425: eigene ODER Sammlung aus einer Organisation
+  const own = await eigeneSammlung(db, se, sid);
+  if (own) return { s: own, besitzer: true };
+  const org = (await orgSichtbar(env, se)).inhalte[sid];
+  if (!org) return null;
+  const s = await db.prepare("SELECT * FROM sammlungen WHERE id = ?1").bind(sid).first();
+  return s ? { s, besitzer: false, von: org.anzeige } : null;
+};
 const beruehrt = (db, sid) => db.prepare("UPDATE sammlungen SET geaendert = ?2 WHERE id = ?1").bind(sid, jetzt()).run();
 async function kontoGegenstaende(db, kontoId) {
   const r = await db.prepare("SELECT COUNT(*) AS n FROM gegenstaende g JOIN sammlungen s ON s.id = g.sammlung_id WHERE s.konto_id = ?1").bind(kontoId).first();
