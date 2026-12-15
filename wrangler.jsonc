@@ -6,7 +6,7 @@
   "compatibility_date": "2026-10-01",
   "workers_dev": true,
   "routes": [
-    { "pattern": "inventar.cleebration.com", "custom_domain": true }
+    { "pattern": "inventar.cleebration.com/*", "zone_name": "cleebration.com" }
   ],
   "observability": { "enabled": true },
   "assets": {
