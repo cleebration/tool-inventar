@@ -2,7 +2,8 @@
 // Konto-Tool im cleebration store (Tool-Grundsätze 6–12): Kit für Anmeldung, Sets, Meine Sachen, Ereignisse, Moderation.
 // D1 „inventar“ (Sammlungen, Orte, Gegenstände), R2 „inventar-fotos-eu“ (Fotos, im Browser verkleinert, ohne EXIF).
 
-import { kit, json, esc, jetzt, zufall, sprache, nurIntern } from "./cleebration-kit.js";
+import { kit, json, esc, jetzt, zufall, nurIntern } from "./cleebration-kit.js";
+import { sprache, langCookie } from "./sprache.js";
 import { VORLAGEN, STATUS, felderAus, felderPruefen } from "./vorlagen.js";
 import { oeffentlicheSeite } from "./seite.js";
 import { orgSichtbar } from "./org.js";
@@ -73,6 +74,13 @@ export default {
   },
 };
 
+// Auftrag 872: Wahl per ?lang bleibt beim Weiterklicken (Cookie cleeb_lang)
+function mitLangCookie(r, request) {
+  const lc = langCookie(request);
+  if (lc) r.headers.append("Set-Cookie", lc);
+  return r;
+}
+
 async function weiter(request, env, ctx, k) {
   const url = new URL(request.url);
   const p = url.pathname;
@@ -80,7 +88,7 @@ async function weiter(request, env, ctx, k) {
 
   // Öffentliche Ansicht einer Sammlung: /o/<slug> (öffentlich) oder /o/<slug>?t=<token> (per Link)
   let m = p.match(/^\/o\/([a-z0-9-]{1,48})\/?$/);
-  if (m && request.method === "GET") return oeffentlich(request, env, k, m[1], url, lang);
+  if (m && request.method === "GET") return mitLangCookie(await oeffentlich(request, env, k, m[1], url, lang), request);
 
   // Fotos: /f/<sammlung>/<gegenstand>/<datei>.jpg
   m = p.match(/^\/f\/([A-Za-z0-9_-]{1,24})\/([A-Za-z0-9_-]{1,24})\/([A-Za-z0-9_-]{1,24}\.jpg)$/);
@@ -89,7 +97,9 @@ async function weiter(request, env, ctx, k) {
   // Sprache umschalten (Leiste → Zahnrad → Sprache): Cookie wie der Store, zurück auf dieselbe Seite
   if (p === "/sprache" && request.method === "GET") {
     const l = url.searchParams.get("l") === "en" ? "en" : "de";
-    const h = new Headers({ Location: url.origin + nurIntern(url.searchParams.get("zurueck") || "/"), "Cache-Control": "no-store" });
+    // ?lang aus dem Rücksprung entfernen, sonst überstimmt es die gerade gewählte Sprache
+    const ziel = new URL(nurIntern(url.searchParams.get("zurueck") || "/"), url.origin); ziel.searchParams.delete("lang");
+    const h = new Headers({ Location: url.origin + ziel.pathname + ziel.search + ziel.hash, "Cache-Control": "no-store" });
     h.append("Set-Cookie", `cleeb_lang=${l}; Path=/; Secure; SameSite=Lax; Max-Age=31536000`);
     return new Response(null, { status: 302, headers: h });
   }
@@ -123,7 +133,7 @@ async function weiter(request, env, ctx, k) {
       .on("cleebration-leiste", { element: el => { el.setAttribute("name", se.name); el.setAttribute("lang", lang); el.setAttribute("sprache", "/sprache?l=" + (lang === "en" ? "de" : "en") + "&zurueck=%2F"); } })
       .on("cleebration-fuss", { element: el => el.setAttribute("eigen", lang === "en" ? "Create your own inventory for free" : "Eigenes Inventar gratis erstellen") })
       .transform(roh);
-    return k.sicher(neu, { html: true });
+    return mitLangCookie(k.sicher(neu, { html: true }), request);
   }
   const a = await env.ASSETS.fetch(request);
   return k.sicher(a);

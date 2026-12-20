@@ -185,6 +185,33 @@ await pruef("Sprache umschalten setzt Cookie und führt zurück", async () => {
   await gast.go("/sprache?l=de&zurueck=/");
 });
 
+await pruef("?lang=de schlägt englischen Browser (öffentliche Seite, Auftrag 872)", async () => {
+  const en = { "Accept-Language": "en-GB" };
+  const h = await (await gast.go("/o/" + s.slug + "?lang=de", { headers: en })).text();
+  assert.match(h, /<html lang="de"/); assert.match(h, /sprache="\/sprache\?l=en/);
+  const e = await (await browser().go("/o/" + s.slug, { headers: en })).text();
+  assert.match(e, /<html lang="en"/, "ohne ?lang folgt der Browser");
+  const r = await browser().go("/o/" + s.slug + "?lang=de", { headers: en });
+  assert.match(r.headers.get("set-cookie") || "", /cleeb_lang=de/);
+  await gast.go("/sprache?l=de&zurueck=/");
+});
+
+await pruef("?lang=de schlägt englischen Browser (App-Hülle /, Auftrag 872)", async () => {
+  const en = { "Accept-Language": "en-GB" };
+  const r = await chris.go("/?lang=de", { headers: en });
+  assert.equal(r.status, 200);
+  assert.match(await r.text(), /<html lang="de"/);
+  assert.match(r.headers.get("set-cookie") || "", /cleeb_lang=de/);
+  await chris.go("/sprache?l=de&zurueck=/");
+});
+
+await pruef("Sprache umschalten wirft ?lang aus dem Rücksprung (Auftrag 872)", async () => {
+  const r = await gast.go("/sprache?l=en&zurueck=" + encodeURIComponent("/o/" + s.slug + "?lang=de"));
+  assert.equal(r.status, 302); assert.doesNotMatch(r.headers.get("location"), /lang=/);
+  assert.match(r.headers.get("location"), new RegExp("/o/" + s.slug + "$"));
+  await gast.go("/sprache?l=de&zurueck=/");
+});
+
 await pruef("Grenzen aus dem Store: 4. Sammlung und Fotos über Basis", async () => {
   await fetch(STORE + "/test/werte", { method: "POST", body: JSON.stringify({ fotos_frei: 1 }) });
   await new Promise(r => setTimeout(r, 50));
