@@ -21,7 +21,9 @@
       // angelegt 2026-11-04 (Westeuropa), Migrationen 0001+0002 eingespielt
       "database_id": "417c04fe-86a8-4b96-9f81-6db3886a2565",
       "migrations_dir": "migrations"
-    }
+    },
+    // Auftrag 338: QR je Gegenstand/Ort im zentralen qr-dienst (go.cleebration.com) – nur Tabellen code/ziel, nur eigene Codes (notiz „inventar…“)
+    { "binding": "QR", "database_name": "qr-dienst", "database_id": "a8c724ee-ef16-44d9-b71c-f83dc66f12b6" }
   ],
   "r2_buckets": [
     { "binding": "FOTOS", "bucket_name": "inventar-fotos-eu" } // Westeuropa (WEUR), angelegt 2026-11-04

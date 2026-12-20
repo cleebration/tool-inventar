@@ -7,6 +7,7 @@ import { sprache, langCookie } from "./sprache.js";
 import { VORLAGEN, STATUS, felderAus, felderPruefen } from "./vorlagen.js";
 import { oeffentlicheSeite } from "./seite.js";
 import { orgSichtbar } from "./org.js";
+import { qrFuerSammlung } from "./qr.js";
 
 const TOOL = "inventar";
 // Rückfallwerte, solange der Store schweigt (Preise.md: Basis 3 Sammlungen / 250 Gegenstände / 5 Fotos, Plus 20 Fotos)
@@ -265,6 +266,15 @@ async function api(request, env, ctx, k, se, url, lang) {
       for (let i = 0; i < st.length; i += 90) await db.batch(st.slice(i, i + 90));
       await beruehrt(db, s.id);
       return json(200, { ok: true });
+    }
+
+    // Auftrag 338: umleitbare QR-Codes (go.cleebration.com) – erst beim Zeigen/Drucken anlegen; leere Antwort = alter Weg (Tool-Adresse)
+    if (rest === "/qr" && M === "POST") {
+      const b = await request.json().catch(() => ({}));
+      const ids = l => Array.isArray(l) ? [...new Set(l.map(String).filter(x => /^[A-Za-z0-9_-]{1,24}$/.test(x)))] : [];
+      const gids = ids(b.gegenstaende), oids = ids(b.orte);
+      if (gids.length + oids.length > 500) return fehler(400, "Höchstens 500");
+      return json(200, await qrFuerSammlung(env, s, gids, oids));
     }
 
     // Orte

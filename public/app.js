@@ -292,17 +292,34 @@
   function nrText(g) { return (S.akt.sammlung.praefix || "INV") + "-" + String(g.nr).padStart(4, "0"); }
 
   /* ---------- Etiketten drucken (Auftrag 44): Liste geht im Browser an Tool Etiketten, Daten bleiben hier ---------- */
-  function etikettenOeffnen(titel, eintraege) {
+  // Auftrag 338: Etiketten-QR zeigen auf go.cleebration.com (umleitbar), sobald der Server den Code liefert; sonst bleibt die Tool-Adresse.
+  // Einträge tragen _art ("g"/"o") und _id; der Code wird erst jetzt (beim Drucken) angelegt.
+  function qrLinks(sid, eintraege) {
+    var g = [], o = [];
+    eintraege.forEach(function (e) { if (e._art === "g") g.push(e._id); else if (e._art === "o") o.push(e._id); });
+    if (!g.length && !o.length) return Promise.resolve({ g: {}, o: {} });
+    return api("/sammlungen/" + sid + "/qr", { method: "POST", body: { gegenstaende: g.slice(0, 500), orte: o.slice(0, Math.max(0, 500 - g.length)) } })
+      .then(function (j) { return { g: j.g || {}, o: j.o || {} }; }, function () { return { g: {}, o: {} }; });
+  }
+  function etikettenOeffnen(titel, eintraege, sid) {
     if (!eintraege.length || !window.etikettenLink) return;
     if (eintraege.length > window.etikettenLink.MAX) toast(fmt(T.etikettenMax, null, window.etikettenLink.MAX));
-    // neuer Tab ohne Rückgriff auf dieses Fenster (rel=noopener); window.open(…, "noopener") liefert immer null
-    var a = document.createElement("a");
-    a.href = window.etikettenLink(titel, eintraege); a.target = "_blank"; a.rel = "noopener";
-    document.body.appendChild(a); a.click(); a.remove();
-    if (window.cleeb) cleeb.ereignis("etiketten");
+    // Tab sofort im Klick öffnen (sonst blockt der Browser nach dem Warten); danach Adresse setzen. Ohne Tab: Link wie bisher.
+    var tab = null;
+    try { tab = window.open("about:blank", "_blank"); if (tab) tab.opener = null; } catch (e) { tab = null; }
+    qrLinks(sid, eintraege.slice(0, window.etikettenLink.MAX)).then(function (q) {
+      var liste = eintraege.map(function (e) {
+        var neu = e._art && q[e._art][e._id];
+        return { nr: e.nr, name: e.name, ort: e.ort, link: neu || e.link };
+      });
+      var url = window.etikettenLink(titel, liste);
+      if (tab) tab.location.href = url;
+      else { var a = document.createElement("a"); a.href = url; a.target = "_blank"; a.rel = "noopener"; document.body.appendChild(a); a.click(); a.remove(); }
+      if (window.cleeb) cleeb.ereignis("etiketten");
+    });
   }
   function ortEintrag(o, sid) {
-    return { nr: "", name: o.name, ort: ortPfad(o.eltern_id), link: location.origin + "/#/s/" + sid + "?ort=" + o.id };
+    return { nr: "", name: o.name, ort: ortPfad(o.eltern_id), link: location.origin + "/#/s/" + sid + "?ort=" + o.id, _art: "o", _id: o.id };
   }
 
   function zeichneSammlung() {
@@ -358,8 +375,8 @@
     var etk = app.querySelector("#etiketten");
     if (etk) etk.onclick = function () {
       etikettenOeffnen(S.filter.o ? ortPfad(S.filter.o) : s.name, liste.map(function (g) {
-        return { nr: nrText(g), name: g.name, ort: ortPfad(g.ort_id), link: location.origin + "/#/s/" + s.id + "/g/" + g.id };
-      }));
+        return { nr: nrText(g), name: g.name, ort: ortPfad(g.ort_id), link: location.origin + "/#/s/" + s.id + "/g/" + g.id, _art: "g", _id: g.id };
+      }), s.id);
     };
     var box = app.querySelector("section.dinge");
     if (!box) return;
@@ -569,7 +586,7 @@
           });
         });
       };
-      $("#qrDing").onclick = function () { qrZeigen(T.qrDing, location.origin + "/#/s/" + s.id + "/g/" + g.id, nrText(g)); };
+      $("#qrDing").onclick = function () { qrZeigen(T.qrDing, location.origin + "/#/s/" + s.id + "/g/" + g.id, nrText(g), s.id, "g", g.id); };
       if (!g.name && !g.fotos.length) $("#g-name").focus();
     });
   }
@@ -593,9 +610,12 @@
     d.addEventListener("close", function () { d.remove(); });
   }
 
-  function qrZeigen(titel, text, name) {
+  // Auftrag 338: Adresse im QR = umleitbarer Code auf go.cleebration.com (wird beim ersten Zeigen angelegt); ohne Antwort die Tool-Adresse wie bisher
+  function qrZeigen(titel, text, name, sid, art, id) {
     var l = window.cleeb && cleeb.qr ? cleeb.qr() : Promise.resolve();
-    Promise.resolve(l).then(function () {
+    var e = { _art: art, _id: id };
+    Promise.all([l, sid ? qrLinks(sid, [e]) : { g: {}, o: {} }]).then(function (r) {
+      text = (art && r[1][art][id]) || text;
       dialog(titel, '<cleebration-qr text="' + esc(text) + '" name="' + esc(String(name).toLowerCase()) + '" lang="' + L + '"></cleebration-qr><p class="klein">' + esc(text) + "</p>");
     });
   }
@@ -632,8 +652,8 @@
           api("/sammlungen/" + s.id + "/orte/" + oid, { method: "PATCH", body: { eltern_id: e.target.value || null } }).then(function () { o.eltern_id = e.target.value || null; toast(T.gespeichert); zeichnen(); });
         };
         li.querySelector('[data-a="dazu"]').onclick = function () { neu(oid); };
-        li.querySelector('[data-a="qr"]').onclick = function () { qrZeigen(T.qrOrt, location.origin + "/#/s/" + s.id + "?ort=" + oid, "ort-" + o.name); };
-        li.querySelector('[data-a="etk"]').onclick = function () { etikettenOeffnen(o.name, [ortEintrag(o, s.id)]); };
+        li.querySelector('[data-a="qr"]').onclick = function () { qrZeigen(T.qrOrt, location.origin + "/#/s/" + s.id + "?ort=" + oid, "ort-" + o.name, s.id, "o", oid); };
+        li.querySelector('[data-a="etk"]').onclick = function () { etikettenOeffnen(o.name, [ortEintrag(o, s.id)], s.id); };
         li.querySelector('[data-a="weg"]').onclick = function () {
           if (!confirm(T.ortLoeschen)) return;
           api("/sammlungen/" + s.id + "/orte/" + oid, { method: "DELETE" }).then(function () {
