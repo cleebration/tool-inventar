@@ -68,9 +68,9 @@ export default {
   // Nachts: abgelaufene Sitzungen, gelöschte Konten → alle Sammlungen + Fotos dieses Kontos weg
   async scheduled(event, env, ctx) {
     const k = kit({ tool: TOOL, env });
-    ctx.waitUntil(k.aufraeumen(async kontoId => {
+    ctx.waitUntil(k.aufraeumen(async (kontoId, { bleibt }) => { // 918: bleibt = gehört einer Organisation
       const { results } = await env.DB.prepare("SELECT id FROM sammlungen WHERE konto_id = ?1").bind(kontoId).all();
-      for (const s of results || []) await sammlungLoeschen(env, s.id);
+      for (const s of results || []) if (!bleibt.has(s.id)) await sammlungLoeschen(env, s.id);
     }));
   },
 };

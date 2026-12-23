@@ -6,7 +6,7 @@
     "deploy": "wrangler deploy",
     "migrate:local": "wrangler d1 migrations apply inventar --local",
     "check": "node --check src/worker.js && node --check src/seite.js && node --check src/vorlagen.js && node --check src/qr.js && node --check public/app.js && node --check public/etiketten-link.js && node scripts/etiketten.test.mjs && node scripts/tipp.test.mjs && node test/org.test.mjs && node test/qr.test.mjs",
-    "test": "bash scripts/test.sh"
+    "test": "bash scripts/test.sh && node --no-warnings --experimental-sqlite --test test/org-bleibt-918.test.mjs"
   },
   "devDependencies": {
     "wrangler": "^4.151.1"
